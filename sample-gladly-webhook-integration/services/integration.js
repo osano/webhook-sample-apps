@@ -21,8 +21,15 @@ export const summarizeData = async (actionItemId, email) => {
     return;
   }
 
+  // Retrieve the conversations for each customer profile so they are included in the summary
+  const summary = [];
+  for (const customerProfile of customerProfiles) {
+    const conversations = await getConversations(customerProfile.id);
+    summary.push({ ...customerProfile, conversations });
+  }
+
   // Attach the summary file to the action item using the Osano Action Items API
-  const fileContent = JSON.stringify(customerProfiles);
+  const fileContent = JSON.stringify(summary);
   await attachSummaryToActionItem(actionItemId, fileContent);
 
   // Mark the action item as completed using the Osano Action Items API

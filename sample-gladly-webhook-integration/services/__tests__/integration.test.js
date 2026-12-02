@@ -16,10 +16,23 @@ describe("integration.js", () => {
         { id: "profile-1", email: "test@example.com" },
         { id: "profile-2", email: "test@example.com" },
       ];
+      const mockConversations = {
+        "profile-1": [
+          { id: "conv-1", status: "OPEN" },
+          { id: "conv-2", status: "CLOSED" },
+        ],
+        "profile-2": [],
+      };
 
       const getCustomerProfilesSpy = jest
         .spyOn(gladlyApiClient, "getCustomerProfiles")
         .mockResolvedValue(mockCustomerProfiles);
+
+      const getConversationsSpy = jest
+        .spyOn(gladlyApiClient, "getConversations")
+        .mockImplementation(async (customerProfileId) => {
+          return mockConversations[customerProfileId];
+        });
 
       const attachSummaryToActionItemSpy = jest
         .spyOn(osanoApiClient, "attachSummaryToActionItem")
@@ -32,14 +45,60 @@ describe("integration.js", () => {
       await summarizeData(actionItemId, email);
 
       expect(getCustomerProfilesSpy).toHaveBeenCalledWith(email);
+      expect(getConversationsSpy).toHaveBeenCalledTimes(2);
+      expect(getConversationsSpy).toHaveBeenCalledWith("profile-1");
+      expect(getConversationsSpy).toHaveBeenCalledWith("profile-2");
       expect(attachSummaryToActionItemSpy).toHaveBeenCalledWith(
         actionItemId,
-        JSON.stringify(mockCustomerProfiles)
+        JSON.stringify([
+          {
+            id: "profile-1",
+            email: "test@example.com",
+            conversations: mockConversations["profile-1"],
+          },
+          {
+            id: "profile-2",
+            email: "test@example.com",
+            conversations: [],
+          },
+        ])
       );
       expect(markActionItemCompletedSpy).toHaveBeenCalledWith(
         actionItemId,
         "Customer profiles found for requester and summarized successfully"
       );
+    });
+
+    it("should not attach a partial summary or complete the action item when conversations cannot be retrieved", async () => {
+      const email = "test@example.com";
+      const actionItemId = 1;
+
+      jest
+        .spyOn(gladlyApiClient, "getCustomerProfiles")
+        .mockResolvedValue([{ id: "profile-1" }]);
+
+      jest
+        .spyOn(gladlyApiClient, "getConversations")
+        .mockRejectedValue(
+          new Error(
+            "Customer profile-1 has more conversations than returned (Gladly-Limited-Data: true). Manual processing required."
+          )
+        );
+
+      const attachSummaryToActionItemSpy = jest
+        .spyOn(osanoApiClient, "attachSummaryToActionItem")
+        .mockResolvedValue(undefined);
+
+      const markActionItemCompletedSpy = jest
+        .spyOn(osanoApiClient, "markActionItemCompleted")
+        .mockResolvedValue(undefined);
+
+      await expect(summarizeData(actionItemId, email)).rejects.toThrow(
+        "Manual processing required."
+      );
+
+      expect(attachSummaryToActionItemSpy).not.toHaveBeenCalled();
+      expect(markActionItemCompletedSpy).not.toHaveBeenCalled();
     });
 
     it("should mark action item as completed when no customer profiles are found", async () => {
